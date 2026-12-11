@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: park
+      POSTGRES_USER: park_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      TZ: Europe/Moscow
+      PGTZ: Europe/Moscow
+    command: ["postgres", "-c", "timezone=Europe/Moscow"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init/00-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+      - ./sql:/sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U park_owner -d park && psql -U park_owner -d park -tAc \"SELECT to_regclass('park.mv_daily_revenue') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname='park_app')\" | grep -qx t"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+  api:
+    build: .
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: park
+      DB_USER: park_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      TZ: Europe/Moscow
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  tools:
+    build: .
+    profiles: [tools]
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: park
+      DB_USER: park_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      ADMIN_DB_USER: park_owner
+      ADMIN_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TZ: Europe/Moscow
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./results:/results
+      - ./examples:/code/examples:ro
+    command: ["python","-m","scripts.run_tests"]
+volumes:
+  pgdata:

@@ -1,0 +1,3 @@
+full_name,birth_date,email,is_student
+Кира Веселова,2005-04-12,import.kira@example.test,true
+Пётр Андреев,1991-10-25,import.petr@example.test,false

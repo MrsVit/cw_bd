@@ -1,0 +1,1 @@
+"""Amusement park REST API."""
