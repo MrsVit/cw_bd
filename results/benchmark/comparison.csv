@@ -1,0 +1,5 @@
+﻿query,before_ms,after_ms,speedup,before_planning_ms,after_planning_ms,before_hit,after_hit,before_read,after_read,before_rows,after_rows,before_plan,after_plan
+visitor_history,7.93,0.062,127.903,0.097,0.055,2519,53,0,0,50,50,Limit; Seq Scan; Sort,Index Scan [tickets_visitor_history_idx]; Limit
+session_manifest,1.176,0.117,10.051,0.205,0.194,1013,10,0,0,25,25,Index Scan [tickets_live_visitor_session_uk]; Nested Loop; Seq Scan; Sort,Hash; Hash Join; Index Scan [tickets_session_status_idx]; Seq Scan; Sort
+weekly_revenue,15.983,5.154,3.101,0.103,0.142,2519,160,0,0,8,8,Aggregate; Seq Scan; Sort,Aggregate; Bitmap Heap Scan; Bitmap Index Scan [tickets_net_sale_date_idx]; Sort
+write_ticket,0.703,0.632,1.112,0.022,0.023,24,32,0,0,1,1,ModifyTable; Result,ModifyTable; Result

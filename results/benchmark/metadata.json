@@ -1,0 +1,29 @@
+{
+  "server": "PostgreSQL 16.13 (Debian 16.13-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "ticket_count": 101294,
+  "added": 100000,
+  "runs": 5,
+  "params": {
+    "visitor_history": [
+      42
+    ],
+    "session_manifest": [
+      1082
+    ],
+    "weekly_revenue": [
+      "2026-10-04 19:00:00+03:00",
+      "2026-10-11 19:00:01+03:00"
+    ],
+    "write_ticket": [
+      81
+    ]
+  },
+  "before_size": [
+    11132928,
+    31809536
+  ],
+  "after_size": [
+    21602304,
+    42278912
+  ]
+}

@@ -1,0 +1,582 @@
+[
+  {
+    "Plan": {
+      "Node Type": "ModifyTable",
+      "Operation": "Insert",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Relation Name": "tickets",
+      "Alias": "tickets",
+      "Startup Cost": 0.0,
+      "Total Cost": 0.02,
+      "Plan Rows": 1,
+      "Plan Width": 177,
+      "Actual Startup Time": 0.508,
+      "Actual Total Time": 0.508,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 24,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Result",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 0.0,
+          "Total Cost": 0.02,
+          "Plan Rows": 1,
+          "Plan Width": 177,
+          "Actual Startup Time": 0.009,
+          "Actual Total Time": 0.009,
+          "Actual Rows": 1,
+          "Actual Loops": 1,
+          "Shared Hit Blocks": 1,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.063,
+    "Triggers": [
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19301",
+        "Constraint Name": "tickets_session_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.08,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19306",
+        "Constraint Name": "tickets_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.045,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19311",
+        "Constraint Name": "tickets_ticket_type_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.049,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19316",
+        "Constraint Name": "tickets_card_id_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.002,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_audit",
+        "Relation": "tickets",
+        "Time": 0.11,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_guard",
+        "Relation": "tickets",
+        "Time": 0.372,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_payment",
+        "Relation": "tickets",
+        "Time": 0.012,
+        "Calls": 1
+      }
+    ],
+    "Execution Time": 0.827
+  },
+  {
+    "Plan": {
+      "Node Type": "ModifyTable",
+      "Operation": "Insert",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Relation Name": "tickets",
+      "Alias": "tickets",
+      "Startup Cost": 0.0,
+      "Total Cost": 0.02,
+      "Plan Rows": 1,
+      "Plan Width": 177,
+      "Actual Startup Time": 0.427,
+      "Actual Total Time": 0.427,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 24,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Result",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 0.0,
+          "Total Cost": 0.02,
+          "Plan Rows": 1,
+          "Plan Width": 177,
+          "Actual Startup Time": 0.005,
+          "Actual Total Time": 0.005,
+          "Actual Rows": 1,
+          "Actual Loops": 1,
+          "Shared Hit Blocks": 1,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.022,
+    "Triggers": [
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19301",
+        "Constraint Name": "tickets_session_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.073,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19306",
+        "Constraint Name": "tickets_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.065,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19311",
+        "Constraint Name": "tickets_ticket_type_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.042,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19316",
+        "Constraint Name": "tickets_card_id_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.002,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_audit",
+        "Relation": "tickets",
+        "Time": 0.202,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_guard",
+        "Relation": "tickets",
+        "Time": 0.307,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_payment",
+        "Relation": "tickets",
+        "Time": 0.015,
+        "Calls": 1
+      }
+    ],
+    "Execution Time": 0.842
+  },
+  {
+    "Plan": {
+      "Node Type": "ModifyTable",
+      "Operation": "Insert",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Relation Name": "tickets",
+      "Alias": "tickets",
+      "Startup Cost": 0.0,
+      "Total Cost": 0.02,
+      "Plan Rows": 1,
+      "Plan Width": 177,
+      "Actual Startup Time": 0.327,
+      "Actual Total Time": 0.327,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 24,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Result",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 0.0,
+          "Total Cost": 0.02,
+          "Plan Rows": 1,
+          "Plan Width": 177,
+          "Actual Startup Time": 0.004,
+          "Actual Total Time": 0.004,
+          "Actual Rows": 1,
+          "Actual Loops": 1,
+          "Shared Hit Blocks": 1,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.026,
+    "Triggers": [
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19301",
+        "Constraint Name": "tickets_session_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.066,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19306",
+        "Constraint Name": "tickets_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.047,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19311",
+        "Constraint Name": "tickets_ticket_type_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.05,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19316",
+        "Constraint Name": "tickets_card_id_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.003,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_audit",
+        "Relation": "tickets",
+        "Time": 0.089,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_guard",
+        "Relation": "tickets",
+        "Time": 0.248,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_payment",
+        "Relation": "tickets",
+        "Time": 0.008,
+        "Calls": 1
+      }
+    ],
+    "Execution Time": 0.703
+  },
+  {
+    "Plan": {
+      "Node Type": "ModifyTable",
+      "Operation": "Insert",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Relation Name": "tickets",
+      "Alias": "tickets",
+      "Startup Cost": 0.0,
+      "Total Cost": 0.02,
+      "Plan Rows": 1,
+      "Plan Width": 177,
+      "Actual Startup Time": 0.337,
+      "Actual Total Time": 0.337,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 24,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Result",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 0.0,
+          "Total Cost": 0.02,
+          "Plan Rows": 1,
+          "Plan Width": 177,
+          "Actual Startup Time": 0.003,
+          "Actual Total Time": 0.003,
+          "Actual Rows": 1,
+          "Actual Loops": 1,
+          "Shared Hit Blocks": 1,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.017,
+    "Triggers": [
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19301",
+        "Constraint Name": "tickets_session_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.056,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19306",
+        "Constraint Name": "tickets_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.049,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19311",
+        "Constraint Name": "tickets_ticket_type_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.025,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19316",
+        "Constraint Name": "tickets_card_id_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.002,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_audit",
+        "Relation": "tickets",
+        "Time": 0.092,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_guard",
+        "Relation": "tickets",
+        "Time": 0.268,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_payment",
+        "Relation": "tickets",
+        "Time": 0.027,
+        "Calls": 1
+      }
+    ],
+    "Execution Time": 0.599
+  },
+  {
+    "Plan": {
+      "Node Type": "ModifyTable",
+      "Operation": "Insert",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Relation Name": "tickets",
+      "Alias": "tickets",
+      "Startup Cost": 0.0,
+      "Total Cost": 0.02,
+      "Plan Rows": 1,
+      "Plan Width": 177,
+      "Actual Startup Time": 0.262,
+      "Actual Total Time": 0.263,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 24,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Result",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 0.0,
+          "Total Cost": 0.02,
+          "Plan Rows": 1,
+          "Plan Width": 177,
+          "Actual Startup Time": 0.003,
+          "Actual Total Time": 0.003,
+          "Actual Rows": 1,
+          "Actual Loops": 1,
+          "Shared Hit Blocks": 1,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.016,
+    "Triggers": [
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19301",
+        "Constraint Name": "tickets_session_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.085,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19306",
+        "Constraint Name": "tickets_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.047,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19311",
+        "Constraint Name": "tickets_ticket_type_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.042,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "RI_ConstraintTrigger_c_19316",
+        "Constraint Name": "tickets_card_id_visitor_id_fkey",
+        "Relation": "tickets",
+        "Time": 0.002,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_audit",
+        "Relation": "tickets",
+        "Time": 0.086,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_guard",
+        "Relation": "tickets",
+        "Time": 0.183,
+        "Calls": 1
+      },
+      {
+        "Trigger Name": "tickets_payment",
+        "Relation": "tickets",
+        "Time": 0.008,
+        "Calls": 1
+      }
+    ],
+    "Execution Time": 0.545
+  }
+]

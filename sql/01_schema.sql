@@ -10,6 +10,9 @@ CREATE TABLE zones (
     kind text NOT NULL CHECK (kind IN ('CHILDREN','ADULT','FOOD')),
     description text NOT NULL DEFAULT ''
 );
+
+
+
 CREATE TABLE attractions (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     zone_id bigint NOT NULL REFERENCES zones(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -20,6 +23,8 @@ CREATE TABLE attractions (
     active boolean NOT NULL DEFAULT true,
     UNIQUE (zone_id, name)
 );
+
+
 CREATE TABLE ticket_types (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     code text NOT NULL UNIQUE CHECK (code IN ('CHILD','STUDENT','ADULT','VIP')),
@@ -31,6 +36,7 @@ CREATE TABLE ticket_types (
     priority_access boolean NOT NULL DEFAULT false,
     CHECK (min_age <= max_age)
 );
+
 CREATE TABLE visitors (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     full_name text NOT NULL CHECK (btrim(full_name) <> ''),
@@ -39,6 +45,7 @@ CREATE TABLE visitors (
     is_student boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
 CREATE TABLE membership_cards (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     visitor_id bigint NOT NULL UNIQUE REFERENCES visitors(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -50,6 +57,7 @@ CREATE TABLE membership_cards (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     UNIQUE (id, visitor_id)
 );
+
 CREATE TABLE employees (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     full_name text NOT NULL CHECK (btrim(full_name) <> ''),
@@ -57,6 +65,7 @@ CREATE TABLE employees (
     job_title text NOT NULL CHECK (btrim(job_title) <> ''),
     active boolean NOT NULL DEFAULT true
 );
+
 CREATE TABLE outlets (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     zone_id bigint NOT NULL REFERENCES zones(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -65,6 +74,7 @@ CREATE TABLE outlets (
     active boolean NOT NULL DEFAULT true,
     UNIQUE (zone_id, name)
 );
+
 CREATE TABLE shifts (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     employee_id bigint NOT NULL REFERENCES employees(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
