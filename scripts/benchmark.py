@@ -1,5 +1,5 @@
 """Real EXPLAIN ANALYZE BUFFERS benchmark. Writes raw plans and computed comparison."""
-import argparse, csv, json, statistics, re
+import argparse, csv, json, statistics
 from pathlib import Path
 from datetime import timedelta
 from scripts.admin import admin_connection, apply_file, create_database, initialize
@@ -23,6 +23,7 @@ def plan_nodes(p):
 
 def explain(conn, query, params, write=False):
     if write:
+        # No permanent sales, counter/ledger/audit updates rolled back; sequences may advance.
         conn.execute('BEGIN')
     try:
         raw=conn.execute('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+query,params).fetchone()[0]
@@ -36,7 +37,7 @@ def collect(conn, phase, params, runs, output):
     results={}
     for key,query in QUERIES.items():
         write=(key=='write_ticket')
-        explain(conn,query,params[key],write)
+        explain(conn,query,params[key],write)  # warmup, not counted
         plans=[explain(conn,query,params[key],write) for _ in range(runs)]
         (output/f'{phase}_{key}.json').write_text(json.dumps(plans,ensure_ascii=False,indent=2,default=str),encoding='utf-8')
         nodes=sorted({n for p in plans for n in plan_nodes(p['Plan'])})
@@ -55,8 +56,6 @@ def size(conn):
     return conn.execute("SELECT pg_indexes_size('park.tickets'::regclass),pg_total_relation_size('park.tickets'::regclass)").fetchone()
 
 def run(args):
-    if not re.fullmatch(r'park_(?:benchmark|bench_[a-z0-9_]+)', args.database):
-        raise ValueError('Benchmark database must be park_benchmark or park_bench_<suffix>')
     if not 100000<=args.rows<=1000000 or not 3<=args.runs<=20: raise ValueError('rows 100000..1000000; runs 3..20')
     out=Path(args.output); out.mkdir(parents=True,exist_ok=True)
     create_database(args.database,reset=args.reset)
@@ -68,6 +67,7 @@ def run(args):
         conn.execute('ANALYZE')
         count=conn.execute('SELECT count(*) FROM park.tickets').fetchone()[0]
         if count<args.rows: raise RuntimeError('Not enough benchmark rows')
+        # Workload parameters selected deterministically from the benchmark dataset.
         target=conn.execute("SELECT id FROM park.attraction_sessions WHERE starts_at < now()-interval '30 days' ORDER BY id DESC LIMIT 1").fetchone()[0]
         anchor=conn.execute("SELECT max(purchased_at) FROM park.tickets WHERE purchased_at < now()-interval '30 days'").fetchone()[0]
         future=conn.execute('SELECT id FROM park.attraction_sessions WHERE attraction_id=9 AND starts_at>now() ORDER BY id LIMIT 1').fetchone()[0]

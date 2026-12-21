@@ -1,5 +1,6 @@
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
+-- Live operational views. Never use a delayed aggregate to authorize a purchase.
 CREATE VIEW v_ticket_details AS
 SELECT t.id, t.session_id, t.visitor_id, v.full_name AS visitor_name,
        a.id AS attraction_id, a.name AS attraction_name, z.id AS zone_id,
@@ -22,6 +23,8 @@ FROM attraction_sessions s
 JOIN attractions a ON a.id = s.attraction_id
 JOIN zones z ON z.id = a.zone_id;
 
+-- R1: session load is v_session_load (including empty sessions).
+-- R2: revenue per attraction. LEFT JOIN preserves attractions without sales.
 CREATE VIEW r_attraction_revenue AS
 SELECT a.id AS attraction_id, a.name AS attraction_name, z.id AS zone_id,
        z.name AS zone_name, count(t.id) FILTER (WHERE t.status <> 'CANCELLED') AS sold_count,
@@ -35,6 +38,7 @@ LEFT JOIN attraction_sessions s ON s.attraction_id = a.id
 LEFT JOIN tickets t ON t.session_id = s.id
 GROUP BY a.id, a.name, z.id, z.name;
 
+-- R3: repeat customers with at least two non-refunded tickets, with their total spend.
 CREATE VIEW r_repeat_visitors AS
 SELECT v.id AS visitor_id, v.full_name, count(t.id) AS ticket_count,
        count(DISTINCT t.session_id) AS sessions_count, sum(t.amount) AS total_spend
@@ -42,12 +46,14 @@ FROM visitors v JOIN tickets t ON t.visitor_id = v.id
 WHERE t.status <> 'CANCELLED'
 GROUP BY v.id, v.full_name HAVING count(t.id) >= 2;
 
+-- R4: visitors who have not yet bought a non-refunded ticket.
 CREATE VIEW r_visitors_without_tickets AS
 SELECT v.id AS visitor_id, v.full_name, v.created_at
 FROM visitors v WHERE NOT EXISTS (
     SELECT 1 FROM tickets t WHERE t.visitor_id = v.id AND t.status <> 'CANCELLED'
 );
 
+-- R5: ledger reconciliation. All opening amounts are TOPUP rows, so SUM(delta) is authoritative.
 CREATE VIEW r_card_reconciliation AS
 SELECT c.id AS card_id, c.visitor_id, c.balance, c.active, c.valid_until,
        coalesce(sum(m.delta), 0) AS ledger_balance,
@@ -56,6 +62,8 @@ SELECT c.id AS card_id, c.visitor_id, c.balance, c.active, c.valid_until,
 FROM membership_cards c LEFT JOIN card_transactions m ON m.card_id = c.id
 GROUP BY c.id, c.visitor_id, c.balance, c.active, c.valid_until;
 
+-- R6: staff covering the entire session, either at the ride itself or its zone.
+-- A shift is a single workplace; employee overlap is forbidden.
 CREATE VIEW r_staff_coverage AS
 SELECT s.id AS session_id, a.id AS attraction_id, a.name AS attraction_name,
        s.starts_at, s.ends_at, s.status,
@@ -68,6 +76,8 @@ LEFT JOIN employees e ON e.id = sh.employee_id
     AND (e.active OR s.ends_at <= CURRENT_TIMESTAMP)
 GROUP BY s.id, a.id, a.name, s.starts_at, s.ends_at, s.status;
 
+-- R7: complex report, attraction revenue ranking by calendar month, previous active month,
+-- growth and running total. Uses sale-month allocation of current net sales (not cashflow).
 CREATE VIEW r_monthly_ranking AS
 WITH monthly AS (
     SELECT date_trunc('month', t.purchased_at AT TIME ZONE 'Europe/Moscow')::date AS month,
@@ -90,6 +100,8 @@ SELECT trends.*,
              nullif(previous_active_month_revenue, 0), 2) AS growth_pct
 FROM trends;
 
+-- R8: complex report, occupancy and revenue share within the zone.
+-- Preaggregate tickets per session to avoid counting the same capacity repeatedly.
 CREATE VIEW r_zone_efficiency AS
 WITH per_session AS (
     SELECT s.id, s.attraction_id, s.capacity,
@@ -113,18 +125,22 @@ WITH per_session AS (
 SELECT metrics.*, round(100.0 * revenue / nullif(zone_revenue,0),2) AS zone_revenue_share_pct
 FROM metrics;
 
+-- R9: membership engagement; EXISTS checks use without multiplying visitors by purchases.
 CREATE VIEW r_active_card_users AS
 SELECT c.id AS card_id, c.visitor_id, v.full_name, c.discount_pct, c.balance
 FROM membership_cards c JOIN visitors v ON v.id = c.visitor_id
 WHERE c.active AND c.valid_until >= (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date
   AND EXISTS (SELECT 1 FROM tickets t WHERE t.card_id = c.id AND t.status <> 'CANCELLED');
 
+-- R10: schedule for outlets (shops/restaurants/cafes/kiosks).
 CREATE VIEW r_outlet_shifts AS
 SELECT o.id AS outlet_id, o.name AS outlet_name, o.kind, z.name AS zone_name,
        sh.id AS shift_id, e.id AS employee_id, e.full_name, sh.starts_at, sh.ends_at
 FROM outlets o JOIN zones z ON z.id = o.zone_id
 LEFT JOIN shifts sh ON sh.outlet_id = o.id LEFT JOIN employees e ON e.id = sh.employee_id;
 
+-- R11: physical snapshot for the dashboard. Current net ticket revenue allocated to sale day.
+-- A refund removes the old sale from that sale day's net total after REFRESH.
 CREATE MATERIALIZED VIEW mv_daily_revenue AS
 SELECT (t.purchased_at AT TIME ZONE 'Europe/Moscow')::date AS sale_day,
        a.id AS attraction_id, a.zone_id, count(*) AS ticket_count,

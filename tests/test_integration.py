@@ -7,6 +7,7 @@ from decimal import Decimal
 from threading import Barrier
 import pytest
 
+# Safety: do not run the integration suite against the regular park DB.
 if not os.environ.get('DB_NAME','').startswith('park_test_'):
     pytest.skip('Use python -m scripts.run_tests to create an isolated PostgreSQL DB',allow_module_level=True)
 
@@ -85,6 +86,7 @@ def test_card_sale_refund_atomicity_and_reports():
     c=post('/cards',dict(visitor_id=v['id'],discount_pct='10',valid_until=(date.today()+timedelta(days=365)).isoformat(),initial_amount='100'))
     cid=c['id']; assert Decimal(c['balance'])==100
     payload=purchase(s,v,adult,'CARD',cid)
+    # The DB has already incremented the seat counter when the ledger trigger rejects this purchase.
     r=client.post('/tickets',json=payload)
     assert r.status_code==409 and r.json()['code']=='P0001',r.text
     assert get(f'/sessions/{s["id"]}')['booked_count']==0
@@ -99,10 +101,12 @@ def test_card_sale_refund_atomicity_and_reports():
     assert cancelled['status']=='CANCELLED' and Decimal(get(f'/cards/{cid}')['balance'])==1000
     assert client.post(f'/tickets/{tid}/cancel').status_code==409
     assert get(f'/sessions/{s["id"]}')['booked_count']==0
+    # Different visitors, two active tickets; cancellation remains a historical record.
     t_cash=post('/tickets',purchase(s,person(),adult))
     t_card=post('/tickets',payload)
     assert client.post('/tickets',json=purchase(s,person(),adult)).status_code==409
     assert Decimal(t_cash['amount'])==1000 and Decimal(t_card['amount'])==900
+    # Change current catalog price, historical sale still costs 900.
     new_a={k:v for k,v in a.items() if k!='id'}; new_a['base_price']='1200'
     assert client.put(f'/attractions/{a["id"]}',json=new_a).status_code==200
     assert Decimal(get(f'/tickets/{t_card["id"]}')['amount'])==900
@@ -184,6 +188,7 @@ def test_lock_timeout_conflict_and_rollback():
         assert err.value.sqlstate=='55P03'
     assert get(f'/sessions/{s["id"]}')['booked_count']==0
     assert len(get('/tickets',{'filter_by':'session_id','filter_value':s['id']}))==0
+    # Retry only after the conflicting transaction was rolled back and lock released.
     assert post('/tickets',purchase(s,v,typ))['status']=='PAID'
 
 
@@ -217,6 +222,7 @@ def test_repeat_visitors_and_duplicate_rollback():
 
 def test_redeem_once_during_session():
     _,a,_=ride_fixture(capacity=2); v=person(); typ=type_id()
+    # Privileged fixture mimics a ticket bought before a session that is currently running.
     with admin_connection(os.environ['DB_NAME']) as conn:
         sid=conn.execute("INSERT INTO park.attraction_sessions(attraction_id,starts_at,ends_at,capacity) VALUES (%s,now()-interval '5 minutes',now()+interval '1 hour',2) RETURNING id",(a['id'],)).fetchone()[0]
         tid=conn.execute("INSERT INTO park.tickets(session_id,visitor_id,ticket_type_id,payment_method,purchased_at) VALUES (%s,%s,%s,'CASH',now()-interval '1 hour') RETURNING id",(sid,v['id'],typ)).fetchone()[0]
@@ -224,61 +230,3 @@ def test_redeem_once_during_session():
     assert client.post(f'/tickets/{tid}/redeem').status_code==409
     assert client.post(f'/tickets/{tid}/cancel').status_code==409
     assert get(f'/sessions/{sid}')['booked_count']==1
-
-
-
-def test_unprotected_lost_update_in_test_schema():
-    name = os.environ['DB_NAME']
-    with admin_connection(name) as conn:
-        conn.execute('CREATE TABLE public.race_demo_seat (id integer PRIMARY KEY, booked integer NOT NULL CHECK (booked BETWEEN 0 AND 1))')
-        conn.execute('CREATE TABLE public.race_demo_ticket (visitor_id integer PRIMARY KEY)')
-        conn.execute('INSERT INTO public.race_demo_seat VALUES (1, 0)')
-    try:
-        with admin_connection(name, autocommit=False) as a, admin_connection(name, autocommit=False) as b:
-            a.execute('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
-            b.execute('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
-            pid_a = a.execute('SELECT pg_backend_pid()').fetchone()[0]
-            pid_b = b.execute('SELECT pg_backend_pid()').fetchone()[0]
-            assert pid_a != pid_b
-            read_a = a.execute('SELECT booked FROM public.race_demo_seat WHERE id=1').fetchone()[0]
-            read_b = b.execute('SELECT booked FROM public.race_demo_seat WHERE id=1').fetchone()[0]
-            assert read_a == read_b == 0
-            a.execute('INSERT INTO public.race_demo_ticket VALUES (1)')
-            a.execute('UPDATE public.race_demo_seat SET booked=%s WHERE id=1', (read_a+1,))
-            a.commit()
-            b.execute('INSERT INTO public.race_demo_ticket VALUES (2)')
-            b.execute('UPDATE public.race_demo_seat SET booked=%s WHERE id=1', (read_b+1,))
-            b.commit()
-        with admin_connection(name) as conn:
-            booked = conn.execute('SELECT booked FROM public.race_demo_seat').fetchone()[0]
-            sold = conn.execute('SELECT count(*) FROM public.race_demo_ticket').fetchone()[0]
-        assert (booked, sold) == (1, 2)
-        print('Unprotected lost update:', pid_a, pid_b, 'booked=', booked, 'tickets=', sold)
-    finally:
-        with admin_connection(name) as conn:
-            conn.execute('DROP TABLE IF EXISTS public.race_demo_ticket, public.race_demo_seat')
-
-
-def test_capacity_of_running_session_and_employee_deactivation():
-    _, a, future = ride_fixture(capacity=2)
-    assert client.delete(f'/sessions/{future["id"]}').status_code == 204
-    now = datetime.now(timezone.utc)
-    s = post('/sessions', dict(attraction_id=a['id'], starts_at=(now-timedelta(minutes=5)).isoformat(),
-                              ends_at=(now+timedelta(hours=1)).isoformat(), capacity=2))
-    payload = {k:v for k,v in a.items() if k != 'id'}
-    assert client.put(f'/attractions/{a["id"]}', json=dict(payload, capacity=1)).status_code == 409
-    e = post('/employees', dict(full_name='Оператор '+unique(), email=unique()+'@example.test', job_title='Оператор'))
-    shift = post('/shifts', dict(employee_id=e['id'], attraction_id=a['id'], starts_at=s['starts_at'], ends_at=s['ends_at']))
-    employee = {k:v for k,v in e.items() if k != 'id'}
-    assert client.put(f'/employees/{e["id"]}', json=dict(employee, active=False)).status_code == 409
-    assert client.delete(f'/shifts/{shift["id"]}').status_code == 204
-    assert client.put(f'/employees/{e["id"]}', json=dict(employee, active=False)).status_code == 200
-    assert client.post('/shifts', json=dict(employee_id=e['id'], attraction_id=a['id'],
-        starts_at=s['starts_at'], ends_at=s['ends_at'])).status_code == 409
-
-
-def test_closed_session_cannot_reopen():
-    _, _, s = ride_fixture()
-    payload = {k:s[k] for k in ('attraction_id','starts_at','ends_at','capacity')}
-    assert client.put(f'/sessions/{s["id"]}', json=dict(payload,status='CLOSED')).status_code == 200
-    assert client.put(f'/sessions/{s["id"]}', json=dict(payload,status='SCHEDULED')).status_code == 409

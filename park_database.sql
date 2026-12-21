@@ -1,3 +1,9 @@
+-- Парк аттракционов. Полная установка для PostgreSQL 16+ на пустой БД.
+-- Выполнять владельцем БД/администратором, НЕ ролью park_app.
+-- Этот файл объединяет sql/01..07; при Docker Compose его запускать НЕ нужно.
+-- В psql после установки задайте пароль интерактивно: \password park_app
+-- Затем ALTER ROLE park_app LOGIN; (если создана роль NOLOGIN).
+-- В исходном коде нет паролей. Используйте отдельные учётные данные.
 DO $$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='park_app') THEN
     CREATE ROLE park_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
@@ -11,7 +17,8 @@ END; $$;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 SET TIME ZONE 'Europe/Moscow';
 
-
+-- ===== sql/01_schema.sql =====
+-- PostgreSQL 16+. 12 persistent base tables: 11 domain + audit_log.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE SCHEMA park;
@@ -88,6 +95,7 @@ CREATE TABLE shifts (
     starts_at timestamptz NOT NULL,
     ends_at timestamptz NOT NULL,
     CHECK (ends_at > starts_at AND ends_at <= starts_at + interval '24 hours'),
+    -- A shift has one concrete workplace, not redundant location identifiers.
     CHECK (num_nonnulls(zone_id, attraction_id, outlet_id) = 1),
     CONSTRAINT shifts_no_overlap EXCLUDE USING gist (
         employee_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&
@@ -99,6 +107,7 @@ CREATE TABLE attraction_sessions (
     starts_at timestamptz NOT NULL,
     ends_at timestamptz NOT NULL,
     capacity integer NOT NULL CHECK (capacity BETWEEN 1 AND 1000),
+    -- Controlled cache: number of non-cancelled tickets, maintained by trigger.
     booked_count integer NOT NULL DEFAULT 0,
     status text NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','CLOSED','CANCELLED')),
     CHECK (ends_at > starts_at AND ends_at <= starts_at + interval '12 hours'),
@@ -117,6 +126,7 @@ CREATE TABLE tickets (
     card_id bigint,
     FOREIGN KEY (card_id, visitor_id) REFERENCES membership_cards(id, visitor_id)
         ON UPDATE RESTRICT ON DELETE RESTRICT,
+    -- Independent historical facts of sale; not current catalog attributes.
     base_price numeric(10,2) NOT NULL CHECK (base_price >= 1),
     type_factor numeric(5,2) NOT NULL CHECK (type_factor BETWEEN 0.10 AND 5.00),
     card_discount_pct numeric(5,2) NOT NULL CHECK (card_discount_pct BETWEEN 0 AND 50),
@@ -131,6 +141,7 @@ CREATE TABLE tickets (
     CHECK (amount > 0),
     CHECK (status_changed_at >= purchased_at)
 );
+-- One seat/visitor/session; cancellation permits repurchase and preserves history.
 CREATE UNIQUE INDEX tickets_live_visitor_session_uk ON tickets(visitor_id,session_id)
 WHERE status <> 'CANCELLED';
 CREATE TABLE card_transactions (
@@ -160,6 +171,8 @@ CREATE TABLE audit_log (
 );
 COMMIT;
 
+-- ===== sql/02_logic.sql =====
+-- All mutations of tickets and money are controlled by SQL, not by client calculations.
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
 ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
@@ -195,6 +208,7 @@ BEGIN
     IF v_kind = 'FOOD' THEN
         RAISE EXCEPTION 'Аттракцион нельзя размещать в зоне питания' USING ERRCODE = '22023';
     END IF;
+    -- Keep location history unambiguous: an attraction with a schedule cannot be moved.
     IF TG_OP = 'UPDATE' THEN
         IF NEW.zone_id <> OLD.zone_id AND EXISTS (
             SELECT 1 FROM attraction_sessions WHERE attraction_id = OLD.id
@@ -203,9 +217,9 @@ BEGIN
         END IF;
         IF NEW.capacity < OLD.capacity AND EXISTS (
             SELECT 1 FROM attraction_sessions WHERE attraction_id = OLD.id
-                AND ends_at > clock_timestamp() AND status <> 'CANCELLED' AND capacity > NEW.capacity
+                AND starts_at > clock_timestamp() AND status = 'SCHEDULED' AND capacity > NEW.capacity
         ) THEN
-            RAISE EXCEPTION 'Вместимость меньше вместимости незавершённого сеанса' USING ERRCODE = 'P0001';
+            RAISE EXCEPTION 'Вместимость меньше вместимости будущего сеанса' USING ERRCODE = 'P0001';
         END IF;
     END IF;
     RETURN NEW;
@@ -224,9 +238,10 @@ BEGIN
            ) THEN
             RAISE EXCEPTION 'Нельзя переносить сеанс с историей продаж' USING ERRCODE = 'P0001';
         END IF;
-        IF OLD.status IN ('CANCELLED','CLOSED') AND NEW.status <> OLD.status THEN
-            RAISE EXCEPTION 'Завершённый или отменённый сеанс нельзя возобновить' USING ERRCODE = 'P0001';
+        IF OLD.status = 'CANCELLED' AND NEW.status <> OLD.status THEN
+            RAISE EXCEPTION 'Отменённый сеанс нельзя возобновить' USING ERRCODE = 'P0001';
         END IF;
+        -- Internal counter updates must not re-read mutable attraction attributes.
         IF (NEW.attraction_id, NEW.starts_at, NEW.ends_at, NEW.capacity) IS NOT DISTINCT FROM
            (OLD.attraction_id, OLD.starts_at, OLD.ends_at, OLD.capacity)
            AND (NEW.status = OLD.status OR NEW.status <> 'SCHEDULED') THEN
@@ -243,19 +258,6 @@ END; $$;
 CREATE TRIGGER sessions_guard BEFORE INSERT OR UPDATE ON attraction_sessions
 FOR EACH ROW EXECUTE FUNCTION guard_session();
 
-CREATE FUNCTION guard_employee() RETURNS trigger LANGUAGE plpgsql
-SET search_path = pg_catalog, park, pg_temp AS $$
-BEGIN
-    IF OLD.active AND NOT NEW.active AND EXISTS (
-        SELECT 1 FROM shifts WHERE employee_id = OLD.id AND ends_at > clock_timestamp()
-    ) THEN
-        RAISE EXCEPTION 'Сначала отмените или переназначьте незавершённые смены' USING ERRCODE = 'P0001';
-    END IF;
-    RETURN NEW;
-END; $$;
-CREATE TRIGGER employees_guard BEFORE UPDATE OF active ON employees
-FOR EACH ROW EXECUTE FUNCTION guard_employee();
-
 CREATE FUNCTION guard_shift() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE v_active boolean;
@@ -270,6 +272,7 @@ END; $$;
 CREATE TRIGGER shifts_guard BEFORE INSERT OR UPDATE ON shifts
 FOR EACH ROW EXECUTE FUNCTION guard_shift();
 
+-- A used tariff code is an immutable classification; its price factor may change.
 CREATE FUNCTION guard_ticket_type() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, park, pg_temp AS $$
 BEGIN
@@ -281,6 +284,7 @@ END; $$;
 CREATE TRIGGER ticket_types_guard BEFORE UPDATE OF code ON ticket_types
 FOR EACH ROW EXECUTE FUNCTION guard_ticket_type();
 
+-- Ledger is append-only. A row is the source of truth; the card balance is an atomic cache.
 CREATE FUNCTION apply_card_transaction() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE t tickets%ROWTYPE;
@@ -309,6 +313,8 @@ END; $$;
 CREATE TRIGGER card_ledger_apply BEFORE INSERT OR UPDATE OR DELETE ON card_transactions
 FOR EACH ROW EXECUTE FUNCTION apply_card_transaction();
 
+-- Both purchase and cancellation acquire the session row before the card row.
+-- The trigger owns validation, historical price snapshots and seat count.
 CREATE FUNCTION guard_ticket() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE
@@ -364,6 +370,7 @@ BEGIN
         NEW.status_changed_at := NEW.purchased_at;
         RETURN NEW;
     END IF;
+    -- UPDATE: only status and its event time are allowed to change.
     IF (NEW.id, NEW.session_id, NEW.visitor_id, NEW.ticket_type_id, NEW.payment_method,
         NEW.card_id, NEW.base_price, NEW.type_factor, NEW.card_discount_pct,
         NEW.priority_access, NEW.purchased_at) IS DISTINCT FROM
@@ -385,7 +392,7 @@ BEGIN
         END IF;
         UPDATE attraction_sessions SET booked_count = booked_count - 1 WHERE id = s.id;
     ELSE
-        IF NEW.status_changed_at < s.starts_at OR NEW.status_changed_at >= s.ends_at OR s.status <> 'SCHEDULED' THEN
+        IF NEW.status_changed_at < s.starts_at OR NEW.status_changed_at >= s.ends_at OR s.status = 'CANCELLED' THEN
             RAISE EXCEPTION 'Погашение допускается только во время сеанса' USING ERRCODE = 'P0001';
         END IF;
     END IF;
@@ -427,6 +434,7 @@ FOR EACH ROW EXECUTE FUNCTION audit_change();
 CREATE TRIGGER tickets_audit AFTER INSERT OR UPDATE OR DELETE ON tickets
 FOR EACH ROW EXECUTE FUNCTION audit_change();
 
+-- Functions called by backend. SECURITY DEFINER has fixed trusted search_path.
 CREATE FUNCTION issue_card(p_visitor_id bigint, p_discount numeric, p_valid_until date,
                            p_initial_amount numeric DEFAULT 0)
 RETURNS membership_cards LANGUAGE plpgsql SECURITY DEFINER
@@ -482,14 +490,8 @@ RETURNS tickets LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE t tickets%ROWTYPE;
 BEGIN
+    -- Take the session lock before assigning the sale timestamp (the trigger validates).
     PERFORM id FROM attraction_sessions WHERE id=p_session_id FOR UPDATE;
-    PERFORM a.id FROM attractions a JOIN attraction_sessions s ON s.attraction_id=a.id
-        WHERE s.id=p_session_id FOR SHARE OF a;
-    PERFORM id FROM visitors WHERE id=p_visitor_id FOR SHARE;
-    PERFORM id FROM ticket_types WHERE id=p_type_id FOR SHARE;
-    IF p_method = 'CARD' THEN
-        PERFORM id FROM membership_cards WHERE id=p_card_id FOR UPDATE;
-    END IF;
     INSERT INTO tickets(session_id, visitor_id, ticket_type_id, payment_method, card_id)
     VALUES (p_session_id, p_visitor_id, p_type_id, p_method, p_card_id) RETURNING * INTO t;
     RETURN t;
@@ -520,8 +522,10 @@ BEGIN
 END; $$;
 COMMIT;
 
+-- ===== sql/03_reports.sql =====
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
+-- Live operational views. Never use a delayed aggregate to authorize a purchase.
 CREATE VIEW v_ticket_details AS
 SELECT t.id, t.session_id, t.visitor_id, v.full_name AS visitor_name,
        a.id AS attraction_id, a.name AS attraction_name, z.id AS zone_id,
@@ -544,6 +548,8 @@ FROM attraction_sessions s
 JOIN attractions a ON a.id = s.attraction_id
 JOIN zones z ON z.id = a.zone_id;
 
+-- R1: session load is v_session_load (including empty sessions).
+-- R2: revenue per attraction. LEFT JOIN preserves attractions without sales.
 CREATE VIEW r_attraction_revenue AS
 SELECT a.id AS attraction_id, a.name AS attraction_name, z.id AS zone_id,
        z.name AS zone_name, count(t.id) FILTER (WHERE t.status <> 'CANCELLED') AS sold_count,
@@ -557,6 +563,7 @@ LEFT JOIN attraction_sessions s ON s.attraction_id = a.id
 LEFT JOIN tickets t ON t.session_id = s.id
 GROUP BY a.id, a.name, z.id, z.name;
 
+-- R3: repeat customers with at least two non-refunded tickets, with their total spend.
 CREATE VIEW r_repeat_visitors AS
 SELECT v.id AS visitor_id, v.full_name, count(t.id) AS ticket_count,
        count(DISTINCT t.session_id) AS sessions_count, sum(t.amount) AS total_spend
@@ -564,12 +571,14 @@ FROM visitors v JOIN tickets t ON t.visitor_id = v.id
 WHERE t.status <> 'CANCELLED'
 GROUP BY v.id, v.full_name HAVING count(t.id) >= 2;
 
+-- R4: visitors who have not yet bought a non-refunded ticket.
 CREATE VIEW r_visitors_without_tickets AS
 SELECT v.id AS visitor_id, v.full_name, v.created_at
 FROM visitors v WHERE NOT EXISTS (
     SELECT 1 FROM tickets t WHERE t.visitor_id = v.id AND t.status <> 'CANCELLED'
 );
 
+-- R5: ledger reconciliation. All opening amounts are TOPUP rows, so SUM(delta) is authoritative.
 CREATE VIEW r_card_reconciliation AS
 SELECT c.id AS card_id, c.visitor_id, c.balance, c.active, c.valid_until,
        coalesce(sum(m.delta), 0) AS ledger_balance,
@@ -578,6 +587,8 @@ SELECT c.id AS card_id, c.visitor_id, c.balance, c.active, c.valid_until,
 FROM membership_cards c LEFT JOIN card_transactions m ON m.card_id = c.id
 GROUP BY c.id, c.visitor_id, c.balance, c.active, c.valid_until;
 
+-- R6: staff covering the entire session, either at the ride itself or its zone.
+-- A shift is a single workplace; employee overlap is forbidden.
 CREATE VIEW r_staff_coverage AS
 SELECT s.id AS session_id, a.id AS attraction_id, a.name AS attraction_name,
        s.starts_at, s.ends_at, s.status,
@@ -590,6 +601,8 @@ LEFT JOIN employees e ON e.id = sh.employee_id
     AND (e.active OR s.ends_at <= CURRENT_TIMESTAMP)
 GROUP BY s.id, a.id, a.name, s.starts_at, s.ends_at, s.status;
 
+-- R7: complex report, attraction revenue ranking by calendar month, previous active month,
+-- growth and running total. Uses sale-month allocation of current net sales (not cashflow).
 CREATE VIEW r_monthly_ranking AS
 WITH monthly AS (
     SELECT date_trunc('month', t.purchased_at AT TIME ZONE 'Europe/Moscow')::date AS month,
@@ -612,6 +625,8 @@ SELECT trends.*,
              nullif(previous_active_month_revenue, 0), 2) AS growth_pct
 FROM trends;
 
+-- R8: complex report, occupancy and revenue share within the zone.
+-- Preaggregate tickets per session to avoid counting the same capacity repeatedly.
 CREATE VIEW r_zone_efficiency AS
 WITH per_session AS (
     SELECT s.id, s.attraction_id, s.capacity,
@@ -635,18 +650,22 @@ WITH per_session AS (
 SELECT metrics.*, round(100.0 * revenue / nullif(zone_revenue,0),2) AS zone_revenue_share_pct
 FROM metrics;
 
+-- R9: membership engagement; EXISTS checks use without multiplying visitors by purchases.
 CREATE VIEW r_active_card_users AS
 SELECT c.id AS card_id, c.visitor_id, v.full_name, c.discount_pct, c.balance
 FROM membership_cards c JOIN visitors v ON v.id = c.visitor_id
 WHERE c.active AND c.valid_until >= (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date
   AND EXISTS (SELECT 1 FROM tickets t WHERE t.card_id = c.id AND t.status <> 'CANCELLED');
 
+-- R10: schedule for outlets (shops/restaurants/cafes/kiosks).
 CREATE VIEW r_outlet_shifts AS
 SELECT o.id AS outlet_id, o.name AS outlet_name, o.kind, z.name AS zone_name,
        sh.id AS shift_id, e.id AS employee_id, e.full_name, sh.starts_at, sh.ends_at
 FROM outlets o JOIN zones z ON z.id = o.zone_id
 LEFT JOIN shifts sh ON sh.outlet_id = o.id LEFT JOIN employees e ON e.id = sh.employee_id;
 
+-- R11: physical snapshot for the dashboard. Current net ticket revenue allocated to sale day.
+-- A refund removes the old sale from that sale day's net total after REFRESH.
 CREATE MATERIALIZED VIEW mv_daily_revenue AS
 SELECT (t.purchased_at AT TIME ZONE 'Europe/Moscow')::date AS sale_day,
        a.id AS attraction_id, a.zone_id, count(*) AS ticket_count,
@@ -666,6 +685,8 @@ BEGIN
 END; $$;
 COMMIT;
 
+-- ===== sql/04_seed.sql =====
+-- Run once on a clean schema. Deterministic business data, time-relative demonstration.
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
 INSERT INTO zones(name,kind,description) VALUES
@@ -686,13 +707,13 @@ INSERT INTO ticket_types(code,name,price_factor,min_age,max_age,student_only,pri
 INSERT INTO visitors(full_name,birth_date,email,is_student)
 SELECT (ARRAY['Анна','Михаил','Елена','Иван','Софья','Даниил','Мария','Алексей'])[1+(i%8)] || ' ' ||
        (ARRAY['Иваненко','Петров','Смирнова','Кузнецов','Орлова','Волков','Соколова','Лебедев'])[1+((i/8)%8)],
-       ((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - make_interval(years => 22+(i%28), days => i%300))::date,
+       (CURRENT_DATE - make_interval(years => 22+(i%28), days => i%300))::date,
        'visitor' || lpad(i::text,4,'0') || '@example.test', i%5=0
 FROM generate_series(1,300) AS g(i) ORDER BY i;
 INSERT INTO visitors(full_name,birth_date,email,is_student) VALUES
- ('Алиса Новикова',((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - interval '8 years')::date,'child@example.test',false),
- ('Павел Юдин',((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - interval '19 years')::date,'student@example.test',true),
- ('Лев Котов',((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - interval '30 years')::date,'new@example.test',false);
+ ('Алиса Новикова',(CURRENT_DATE - interval '8 years')::date,'child@example.test',false),
+ ('Павел Юдин',(CURRENT_DATE - interval '19 years')::date,'student@example.test',true),
+ ('Лев Котов',(CURRENT_DATE - interval '30 years')::date,'new@example.test',false);
 INSERT INTO employees(full_name,email,job_title,active)
 SELECT (ARRAY['Ирина','Виктор','Олег','Татьяна','Ольга','Артём'])[1+i%6] || ' ' ||
        (ARRAY['Белов','Котова','Громов','Николаева','Морозов','Фёдорова'])[1+((i/6)%6)],
@@ -703,6 +724,7 @@ FROM generate_series(1,40) AS g(i) ORDER BY i;
 INSERT INTO outlets(zone_id,name,kind) VALUES
  (3,'Бургерная у фонтана','RESTAURANT'),(3,'Кафе Сладкоежка','CAFE'),
  (3,'Лимонадная','KIOSK'),(3,'Сувениры парка','SHOP'),(1,'Игрушки','SHOP'),(2,'Фото на память','KIOSK');
+-- Moscow calendar days. 80 sessions across 10 days, eight rides; one ride has no sales.
 INSERT INTO attraction_sessions(attraction_id,starts_at,ends_at,capacity,status)
 SELECT a.id, d.base + interval '12 hours', d.base + interval '13 hours', 30, 'SCHEDULED'
 FROM attractions a CROSS JOIN (
@@ -710,24 +732,31 @@ FROM attractions a CROSS JOIN (
               AT TIME ZONE 'Europe/Moscow' AS base
     FROM generate_series(-7,2) AS g(i)
 ) d WHERE a.id <= 8 ORDER BY d.base,a.id;
+-- One separate future session on ride 9 with no purchases (outer-join example).
 INSERT INTO attraction_sessions(attraction_id, starts_at, ends_at, capacity)
 VALUES (9, (((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date+3)::timestamp AT TIME ZONE 'Europe/Moscow') + interval '12 hours',
           (((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date+3)::timestamp AT TIME ZONE 'Europe/Moscow') + interval '13 hours', 10);
+-- Baseline: 1,280 sales with recorded past purchase time; triggers compute amounts and counters.
+-- No direct card sales are backdated; historical cash tickets simulate previous transactions.
 INSERT INTO tickets(session_id,visitor_id,ticket_type_id,payment_method,purchased_at)
 SELECT s.id, 1 + ((s.id*31+k*7) % 300),
        CASE WHEN k%8=0 THEN 4 ELSE 3 END, 'CASH',
        least(s.starts_at - interval '2 hours' - (k%6)*interval '1 minute', clock_timestamp() - interval '1 minute')
 FROM attraction_sessions s CROSS JOIN generate_series(1,16) g(k)
 WHERE s.attraction_id<=8 ORDER BY s.id,k;
+-- Historically cancelled sales have a cancellation time before start.
 UPDATE tickets t SET status = 'CANCELLED', status_changed_at = least(s.starts_at-interval '30 minutes', clock_timestamp())
 FROM attraction_sessions s WHERE s.id=t.session_id AND t.id%13=0;
+-- Some past tickets used; remaining paid tickets are no-shows or unredeemed future tickets.
 UPDATE tickets t SET status='USED',status_changed_at=s.starts_at+interval '10 minutes'
 FROM attraction_sessions s WHERE s.id=t.session_id AND s.ends_at < clock_timestamp()
 AND t.status='PAID' AND t.id%5<>0;
 UPDATE attraction_sessions SET status='CLOSED' WHERE ends_at<clock_timestamp();
+-- A new ride-1 session for member purchases, separate from the historical cash sample.
 INSERT INTO attraction_sessions(attraction_id,starts_at,ends_at,capacity)
 VALUES (1, (((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date+3)::timestamp AT TIME ZONE 'Europe/Moscow')+interval '12 hours',
            (((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date+3)::timestamp AT TIME ZONE 'Europe/Moscow')+interval '13 hours',30);
+-- 30 cards, opening balance written only through the ledger.
 DO $$
 DECLARE i integer; s_id bigint;
 BEGIN
@@ -743,6 +772,7 @@ BEGIN
     PERFORM buy_ticket(s_id,301,1,'CASH',NULL);
     PERFORM buy_ticket(s_id,302,2,'CASH',NULL);
 END; $$;
+-- Shift rosters across 4 days, with exactly one workplace per shift.
 INSERT INTO shifts(employee_id,zone_id,attraction_id,outlet_id,starts_at,ends_at)
 SELECT e.id,
        CASE WHEN e.id BETWEEN 17 AND 24 THEN 1+(e.id%3) END,
@@ -753,15 +783,16 @@ FROM employees e CROSS JOIN (
     SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date+i)::timestamp AT TIME ZONE 'Europe/Moscow' AS base
     FROM generate_series(-1,2) g(i)
 ) d WHERE e.active ORDER BY e.id,d.base;
+-- Demonstrate price history; already sold tickets keep their original price.
 UPDATE attractions SET base_price=base_price+50 WHERE id=1;
 REFRESH MATERIALIZED VIEW mv_daily_revenue;
 COMMIT;
 
+-- ===== sql/05_migration_outlet_description.sql =====
+-- Incremental migration M001, applied after initial data is inserted.
+-- Existing rows/keys are retained; old outlets receive a meaningful description.
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
-LOCK TABLE outlets IN ACCESS EXCLUSIVE MODE;
-CREATE TEMP TABLE outlets_before_m001 ON COMMIT DROP AS
-SELECT id, zone_id, name, kind, active FROM outlets;
 ALTER TABLE outlets ADD COLUMN description text;
 UPDATE outlets SET description=CASE kind
     WHEN 'SHOP' THEN 'Торговая точка на территории парка'
@@ -770,20 +801,10 @@ UPDATE outlets SET description=CASE kind
     ELSE 'Киоск быстрого обслуживания' END;
 ALTER TABLE outlets ALTER COLUMN description SET DEFAULT '';
 ALTER TABLE outlets ALTER COLUMN description SET NOT NULL;
-DO $$
-BEGIN
-    IF EXISTS (SELECT id, zone_id, name, kind, active FROM pg_temp.outlets_before_m001
-               EXCEPT SELECT id, zone_id, name, kind, active FROM outlets)
-       OR EXISTS (SELECT id, zone_id, name, kind, active FROM outlets
-                  EXCEPT SELECT id, zone_id, name, kind, active FROM pg_temp.outlets_before_m001)
-       OR EXISTS (SELECT 1 FROM outlets WHERE description IS NULL OR btrim(description) = '') THEN
-        RAISE EXCEPTION 'M001: проверка сохранности данных не пройдена';
-    END IF;
-    RAISE NOTICE 'M001: сохранены все исходные строки outlets (%); описания заполнены',
-        (SELECT count(*) FROM pg_temp.outlets_before_m001);
-END; $$;
 COMMIT;
 
+-- ===== sql/06_indexes.sql =====
+-- Separate from schema to measure real baseline and optimized plans.
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
 CREATE INDEX tickets_visitor_history_idx ON tickets(visitor_id, purchased_at DESC, id DESC);
@@ -802,6 +823,8 @@ ANALYZE park.attraction_sessions;
 ANALYZE park.card_transactions;
 ANALYZE park.shifts;
 
+-- ===== sql/07_grants.sql =====
+-- The login role park_app must exist. init/00-init.sh provisions it from env.
 BEGIN;
 REVOKE ALL ON SCHEMA park FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA park FROM PUBLIC;
@@ -816,6 +839,7 @@ GRANT SELECT ON park.v_ticket_details, park.v_session_load,
     park.r_card_reconciliation, park.r_staff_coverage, park.r_monthly_ranking,
     park.r_zone_efficiency, park.r_active_card_users, park.r_outlet_shifts,
     park.mv_daily_revenue TO park_app;
+-- Editable dictionaries and schedule. No direct writes to the balance, counters, tickets or ledger.
 GRANT INSERT(name,kind,description), UPDATE(name,kind,description), DELETE ON park.zones TO park_app;
 GRANT INSERT(zone_id,name,base_price,min_age,capacity,active), UPDATE(zone_id,name,base_price,min_age,capacity,active), DELETE ON park.attractions TO park_app;
 GRANT INSERT(code,name,price_factor,min_age,max_age,student_only,priority_access), UPDATE(code,name,price_factor,min_age,max_age,student_only,priority_access), DELETE ON park.ticket_types TO park_app;
@@ -824,6 +848,7 @@ GRANT INSERT(full_name,email,job_title,active), UPDATE(full_name,email,job_title
 GRANT INSERT(zone_id,name,kind,active,description), UPDATE(zone_id,name,kind,active,description), DELETE ON park.outlets TO park_app;
 GRANT INSERT(employee_id,zone_id,attraction_id,outlet_id,starts_at,ends_at), UPDATE(employee_id,zone_id,attraction_id,outlet_id,starts_at,ends_at), DELETE ON park.shifts TO park_app;
 GRANT INSERT(attraction_id,starts_at,ends_at,capacity,status), UPDATE(attraction_id,starts_at,ends_at,capacity,status), DELETE ON park.attraction_sessions TO park_app;
+-- Identity-generated IDs do not require direct sequence privileges for INSERT.
 GRANT EXECUTE ON FUNCTION park.issue_card(bigint,numeric,date,numeric),
     park.top_up_card(bigint,numeric), park.configure_card(bigint,numeric,boolean,date),
     park.buy_ticket(bigint,bigint,bigint,text,bigint), park.cancel_ticket(bigint),

@@ -1,3 +1,4 @@
+-- All mutations of tickets and money are controlled by SQL, not by client calculations.
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
 ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
@@ -33,6 +34,7 @@ BEGIN
     IF v_kind = 'FOOD' THEN
         RAISE EXCEPTION 'Аттракцион нельзя размещать в зоне питания' USING ERRCODE = '22023';
     END IF;
+    -- Keep location history unambiguous: an attraction with a schedule cannot be moved.
     IF TG_OP = 'UPDATE' THEN
         IF NEW.zone_id <> OLD.zone_id AND EXISTS (
             SELECT 1 FROM attraction_sessions WHERE attraction_id = OLD.id
@@ -41,9 +43,9 @@ BEGIN
         END IF;
         IF NEW.capacity < OLD.capacity AND EXISTS (
             SELECT 1 FROM attraction_sessions WHERE attraction_id = OLD.id
-                AND ends_at > clock_timestamp() AND status <> 'CANCELLED' AND capacity > NEW.capacity  #канселед вместо завплан
+                AND starts_at > clock_timestamp() AND status = 'SCHEDULED' AND capacity > NEW.capacity
         ) THEN
-            RAISE EXCEPTION 'Вместимость меньше вместимости незавершённого сеанса' USING ERRCODE = 'P0001';
+            RAISE EXCEPTION 'Вместимость меньше вместимости будущего сеанса' USING ERRCODE = 'P0001';
         END IF;
     END IF;
     RETURN NEW;
@@ -51,7 +53,7 @@ END; $$;
 CREATE TRIGGER attractions_guard BEFORE INSERT OR UPDATE ON attractions
 FOR EACH ROW EXECUTE FUNCTION guard_attraction();
 
-CREATE FUNCTION guard_session() RETURNS trigger LANGUAGE plpgsql  
+CREATE FUNCTION guard_session() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE v_capacity integer;
 BEGIN
@@ -62,9 +64,10 @@ BEGIN
            ) THEN
             RAISE EXCEPTION 'Нельзя переносить сеанс с историей продаж' USING ERRCODE = 'P0001';
         END IF;
-        IF OLD.status IN ('CANCELLED','CLOSED') AND NEW.status <> OLD.status THEN #lj,fdktyj rkjecl
-            RAISE EXCEPTION 'Завершённый или отменённый сеанс нельзя возобновить' USING ERRCODE = 'P0001';
+        IF OLD.status = 'CANCELLED' AND NEW.status <> OLD.status THEN
+            RAISE EXCEPTION 'Отменённый сеанс нельзя возобновить' USING ERRCODE = 'P0001';
         END IF;
+        -- Internal counter updates must not re-read mutable attraction attributes.
         IF (NEW.attraction_id, NEW.starts_at, NEW.ends_at, NEW.capacity) IS NOT DISTINCT FROM
            (OLD.attraction_id, OLD.starts_at, OLD.ends_at, OLD.capacity)
            AND (NEW.status = OLD.status OR NEW.status <> 'SCHEDULED') THEN
@@ -81,19 +84,6 @@ END; $$;
 CREATE TRIGGER sessions_guard BEFORE INSERT OR UPDATE ON attraction_sessions
 FOR EACH ROW EXECUTE FUNCTION guard_session();
 
-CREATE FUNCTION guard_employee() RETURNS trigger LANGUAGE plpgsql #не было. Чтобы не деактивировать сотрудника с текущими или будущими сменами
-SET search_path = pg_catalog, park, pg_temp AS $$
-BEGIN
-    IF OLD.active AND NOT NEW.active AND EXISTS (
-        SELECT 1 FROM shifts WHERE employee_id = OLD.id AND ends_at > clock_timestamp()
-    ) THEN
-        RAISE EXCEPTION 'Сначала отмените или переназначьте незавершённые смены' USING ERRCODE = 'P0001';
-    END IF;
-    RETURN NEW;
-END; $$;
-CREATE TRIGGER employees_guard BEFORE UPDATE OF active ON employees
-FOR EACH ROW EXECUTE FUNCTION guard_employee();
-
 CREATE FUNCTION guard_shift() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE v_active boolean;
@@ -108,6 +98,7 @@ END; $$;
 CREATE TRIGGER shifts_guard BEFORE INSERT OR UPDATE ON shifts
 FOR EACH ROW EXECUTE FUNCTION guard_shift();
 
+-- A used tariff code is an immutable classification; its price factor may change.
 CREATE FUNCTION guard_ticket_type() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, park, pg_temp AS $$
 BEGIN
@@ -119,6 +110,7 @@ END; $$;
 CREATE TRIGGER ticket_types_guard BEFORE UPDATE OF code ON ticket_types
 FOR EACH ROW EXECUTE FUNCTION guard_ticket_type();
 
+-- Ledger is append-only. A row is the source of truth; the card balance is an atomic cache.
 CREATE FUNCTION apply_card_transaction() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE t tickets%ROWTYPE;
@@ -147,6 +139,8 @@ END; $$;
 CREATE TRIGGER card_ledger_apply BEFORE INSERT OR UPDATE OR DELETE ON card_transactions
 FOR EACH ROW EXECUTE FUNCTION apply_card_transaction();
 
+-- Both purchase and cancellation acquire the session row before the card row.
+-- The trigger owns validation, historical price snapshots and seat count.
 CREATE FUNCTION guard_ticket() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE
@@ -202,6 +196,7 @@ BEGIN
         NEW.status_changed_at := NEW.purchased_at;
         RETURN NEW;
     END IF;
+    -- UPDATE: only status and its event time are allowed to change.
     IF (NEW.id, NEW.session_id, NEW.visitor_id, NEW.ticket_type_id, NEW.payment_method,
         NEW.card_id, NEW.base_price, NEW.type_factor, NEW.card_discount_pct,
         NEW.priority_access, NEW.purchased_at) IS DISTINCT FROM
@@ -223,7 +218,7 @@ BEGIN
         END IF;
         UPDATE attraction_sessions SET booked_count = booked_count - 1 WHERE id = s.id;
     ELSE
-        IF NEW.status_changed_at < s.starts_at OR NEW.status_changed_at >= s.ends_at OR s.status <> 'SCHEDULED' THEN
+        IF NEW.status_changed_at < s.starts_at OR NEW.status_changed_at >= s.ends_at OR s.status = 'CANCELLED' THEN
             RAISE EXCEPTION 'Погашение допускается только во время сеанса' USING ERRCODE = 'P0001';
         END IF;
     END IF;
@@ -265,6 +260,7 @@ FOR EACH ROW EXECUTE FUNCTION audit_change();
 CREATE TRIGGER tickets_audit AFTER INSERT OR UPDATE OR DELETE ON tickets
 FOR EACH ROW EXECUTE FUNCTION audit_change();
 
+-- Functions called by backend. SECURITY DEFINER has fixed trusted search_path.
 CREATE FUNCTION issue_card(p_visitor_id bigint, p_discount numeric, p_valid_until date,
                            p_initial_amount numeric DEFAULT 0)
 RETURNS membership_cards LANGUAGE plpgsql SECURITY DEFINER
@@ -320,14 +316,8 @@ RETURNS tickets LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, park, pg_temp AS $$
 DECLARE t tickets%ROWTYPE;
 BEGIN
+    -- Take the session lock before assigning the sale timestamp (the trigger validates).
     PERFORM id FROM attraction_sessions WHERE id=p_session_id FOR UPDATE;
-    PERFORM a.id FROM attractions a JOIN attraction_sessions s ON s.attraction_id=a.id
-        WHERE s.id=p_session_id FOR SHARE OF a;
-    PERFORM id FROM visitors WHERE id=p_visitor_id FOR SHARE;
-    PERFORM id FROM ticket_types WHERE id=p_type_id FOR SHARE;
-    IF p_method = 'CARD' THEN
-        PERFORM id FROM membership_cards WHERE id=p_card_id FOR UPDATE;
-    END IF;
     INSERT INTO tickets(session_id, visitor_id, ticket_type_id, payment_method, card_id)
     VALUES (p_session_id, p_visitor_id, p_type_id, p_method, p_card_id) RETURNING * INTO t;
     RETURN t;

@@ -1,3 +1,4 @@
+-- PostgreSQL 16+. 12 persistent base tables: 11 domain + audit_log.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE SCHEMA park;
@@ -10,9 +11,6 @@ CREATE TABLE zones (
     kind text NOT NULL CHECK (kind IN ('CHILDREN','ADULT','FOOD')),
     description text NOT NULL DEFAULT ''
 );
-
-
-
 CREATE TABLE attractions (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     zone_id bigint NOT NULL REFERENCES zones(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -23,8 +21,6 @@ CREATE TABLE attractions (
     active boolean NOT NULL DEFAULT true,
     UNIQUE (zone_id, name)
 );
-
-
 CREATE TABLE ticket_types (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     code text NOT NULL UNIQUE CHECK (code IN ('CHILD','STUDENT','ADULT','VIP')),
@@ -36,7 +32,6 @@ CREATE TABLE ticket_types (
     priority_access boolean NOT NULL DEFAULT false,
     CHECK (min_age <= max_age)
 );
-
 CREATE TABLE visitors (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     full_name text NOT NULL CHECK (btrim(full_name) <> ''),
@@ -45,7 +40,6 @@ CREATE TABLE visitors (
     is_student boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-
 CREATE TABLE membership_cards (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     visitor_id bigint NOT NULL UNIQUE REFERENCES visitors(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -57,7 +51,6 @@ CREATE TABLE membership_cards (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     UNIQUE (id, visitor_id)
 );
-
 CREATE TABLE employees (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     full_name text NOT NULL CHECK (btrim(full_name) <> ''),
@@ -65,7 +58,6 @@ CREATE TABLE employees (
     job_title text NOT NULL CHECK (btrim(job_title) <> ''),
     active boolean NOT NULL DEFAULT true
 );
-
 CREATE TABLE outlets (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     zone_id bigint NOT NULL REFERENCES zones(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -74,7 +66,6 @@ CREATE TABLE outlets (
     active boolean NOT NULL DEFAULT true,
     UNIQUE (zone_id, name)
 );
-
 CREATE TABLE shifts (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     employee_id bigint NOT NULL REFERENCES employees(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -84,6 +75,7 @@ CREATE TABLE shifts (
     starts_at timestamptz NOT NULL,
     ends_at timestamptz NOT NULL,
     CHECK (ends_at > starts_at AND ends_at <= starts_at + interval '24 hours'),
+    -- A shift has one concrete workplace, not redundant location identifiers.
     CHECK (num_nonnulls(zone_id, attraction_id, outlet_id) = 1),
     CONSTRAINT shifts_no_overlap EXCLUDE USING gist (
         employee_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&
@@ -95,6 +87,7 @@ CREATE TABLE attraction_sessions (
     starts_at timestamptz NOT NULL,
     ends_at timestamptz NOT NULL,
     capacity integer NOT NULL CHECK (capacity BETWEEN 1 AND 1000),
+    -- Controlled cache: number of non-cancelled tickets, maintained by trigger.
     booked_count integer NOT NULL DEFAULT 0,
     status text NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','CLOSED','CANCELLED')),
     CHECK (ends_at > starts_at AND ends_at <= starts_at + interval '12 hours'),
@@ -113,6 +106,7 @@ CREATE TABLE tickets (
     card_id bigint,
     FOREIGN KEY (card_id, visitor_id) REFERENCES membership_cards(id, visitor_id)
         ON UPDATE RESTRICT ON DELETE RESTRICT,
+    -- Independent historical facts of sale; not current catalog attributes.
     base_price numeric(10,2) NOT NULL CHECK (base_price >= 1),
     type_factor numeric(5,2) NOT NULL CHECK (type_factor BETWEEN 0.10 AND 5.00),
     card_discount_pct numeric(5,2) NOT NULL CHECK (card_discount_pct BETWEEN 0 AND 50),
@@ -127,6 +121,7 @@ CREATE TABLE tickets (
     CHECK (amount > 0),
     CHECK (status_changed_at >= purchased_at)
 );
+-- One seat/visitor/session; cancellation permits repurchase and preserves history.
 CREATE UNIQUE INDEX tickets_live_visitor_session_uk ON tickets(visitor_id,session_id)
 WHERE status <> 'CANCELLED';
 CREATE TABLE card_transactions (

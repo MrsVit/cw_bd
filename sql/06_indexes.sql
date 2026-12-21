@@ -1,3 +1,4 @@
+-- Separate from schema to measure real baseline and optimized plans.
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
 CREATE INDEX tickets_visitor_history_idx ON tickets(visitor_id, purchased_at DESC, id DESC);

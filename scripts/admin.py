@@ -1,6 +1,5 @@
 """Admin-only tooling; never imported by the API process."""
 import os
-import re
 from pathlib import Path
 import psycopg
 from psycopg import sql
@@ -14,16 +13,11 @@ def admin_connection(dbname='postgres',autocommit=True):
 
 def apply_file(conn,name):
     print('Applying',name,flush=True)
-    def notice(diagnostic):
-        print(diagnostic.message_primary, flush=True)
-    conn.add_notice_handler(notice)
-    try:
-        conn.execute((ROOT/'sql'/name).read_text(encoding='utf-8'),prepare=False)
-    finally:
-        conn.remove_notice_handler(notice)
+    conn.execute((ROOT/'sql'/name).read_text(encoding='utf-8'),prepare=False)
 
-def create_database(name, reset=False): #Регулярку добавила
-    if not re.fullmatch(r'park_(?:benchmark|bench_[a-z0-9_]+|test_[a-z0-9_]+)', name): raise ValueError('Unsafe database name')
+def create_database(name, reset=False):
+    # Refuse destructive operations against the operational park database.
+    if not name.startswith(('park_bench','park_test_')): raise ValueError('Unsafe database name')
     with admin_connection() as conn:
         exists=conn.execute('SELECT 1 FROM pg_database WHERE datname=%s',(name,)).fetchone()
         if exists:
@@ -41,6 +35,6 @@ def initialize(name, with_indexes=True, with_grants=True):
         if with_grants: apply_file(conn,'07_grants.sql')
 
 def drop_test_database(name):
-    if not re.fullmatch(r'park_test_[a-z0-9_]+', name): raise ValueError('Refusing to drop non-test DB')
+    if not name.startswith('park_test_'): raise ValueError('Refusing to drop non-test DB')
     with admin_connection() as conn:
         conn.execute(sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name)))

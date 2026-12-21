@@ -103,6 +103,7 @@ def list_rows(table, sort_fields, filter_fields, search_field, q, filter_by, fil
     where=[]; params=[]
     if q is not None:
         if search_field is None: raise HTTPException(422,'Текстовый поиск для этой коллекции недоступен')
+        # strpos lower for literal substring, no wildcard special cases.
         where.append(sql.SQL('strpos(lower({}), lower(%s)) > 0').format(sql.Identifier(search_field)))
         params.append(q)
     if filter_by is not None:
@@ -111,6 +112,7 @@ def list_rows(table, sort_fields, filter_fields, search_field, q, filter_by, fil
         params.append(convert_filter(filter_by,filter_value))
     query=sql.SQL('SELECT * FROM {}').format(sql.Identifier('park',table))
     if where: query += sql.SQL(' WHERE ') + sql.SQL(' AND ').join(where)
+    # direction is Literal; still choose a static SQL fragment, never user string SQL.
     order=sql.SQL(' DESC') if direction=='desc' else sql.SQL(' ASC')
     ordering=[sql.Identifier(sort_by)+order+sql.SQL(' NULLS LAST')]
     ordering.extend(sql.Identifier(f)+sql.SQL(' ASC NULLS LAST') for f in tie_fields if f!=sort_by)
@@ -140,6 +142,7 @@ def batch_create(payload: m.VisitorBatch):
     return {'inserted':len(ids),'ids':ids}
 
 def register_crud(r: Resource):
+    # Local runtime model annotations are intentional; no postponed annotations here.
     model=r.model
     def read_list(q: str | None=Query(None,max_length=150),
                   filter_by: str | None=Query(None,description='Допустимые поля: '+', '.join(r.filters)),
@@ -172,6 +175,7 @@ def register_crud(r: Resource):
 
 for resource in RESOURCES: register_crud(resource)
 
+# Financial and ticket facts have controlled lifecycle endpoints instead of unrestricted CRUD.
 @app.get('/cards',tags=['Членские карты'],response_model=list[m.CardOut])
 def list_cards(filter_by: Literal['visitor_id','active'] | None=None,filter_value: str|None=None,
                sort_by: Literal['id','balance','valid_until','created_at']='id',direction: Literal['asc','desc']='asc',
@@ -219,6 +223,7 @@ def manifest(id:m.Id,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
     rows=db.all_rows('SELECT id,visitor_name,ticket_type,priority_access,purchased_at FROM park.v_ticket_details WHERE session_id=%s AND status=\'PAID\' ORDER BY priority_access DESC,purchased_at,id LIMIT %s OFFSET %s',(id,limit,offset))
     return rows
 
+# Report allowlist: only known views and known column identifiers can be queried.
 @dataclass(frozen=True)
 class Report:
     table:str; description:str; sort:tuple; filters:tuple; ties:tuple
@@ -247,6 +252,7 @@ def register_report(key,r):
     def report(filter_by:str|None=Query(None,description='Поля: '+', '.join(r.filters)),filter_value:str|None=Query(None,max_length=254),
                sort_by:str=Query(r.sort[0],description='Поля: '+', '.join(r.sort)),direction:Literal['asc','desc']='asc',
                limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
+        # Encode Decimal as exact strings for financial reports, not binary float.
         rows=list_rows(r.table,r.sort,r.filters,None,None,filter_by,filter_value,sort_by,direction,limit,offset,r.sort[0],r.ties)
         return JSONResponse(content=jsonable_encoder(rows,custom_encoder={Decimal:str}))
     app.add_api_route('/reports/'+key,report,methods=['GET'],tags=['Отчёты'],summary=r.description,

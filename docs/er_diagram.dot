@@ -1,0 +1,40 @@
+digraph park {
+  graph [rankdir=TB, bgcolor="white", pad="0.24", nodesep="0.28", ranksep="0.64", splines=polyline,
+         fontname="DejaVu Sans", fontsize=18, label="ПАРК АТТРАКЦИОНОВ  ·  ER-МОДЕЛЬ\n12 таблиц: 11 предметных + аудит", labelloc=t, labeljust=l];
+  node [shape=plain, fontname="DejaVu Sans", fontsize=11];
+  edge [fontname="DejaVu Sans", fontsize=9, color="#526575", fontcolor="#364653", arrowsize=.65, penwidth=1.05];
+  zones [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#245578"><TR><TD BGCOLOR="#245578"><FONT COLOR="white"><B>zones</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">name (UQ), kind</TD></TR></TABLE>>];
+  attractions [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#245578"><TR><TD BGCOLOR="#245578"><FONT COLOR="white"><B>attractions</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">FK zone_id</TD></TR><TR><TD ALIGN="LEFT">base_price, min_age,<BR/>capacity, active</TD></TR></TABLE>>];
+  ticket_types [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#245578"><TR><TD BGCOLOR="#245578"><FONT COLOR="white"><B>ticket_types</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">code (UQ)</TD></TR><TR><TD ALIGN="LEFT">price_factor, min/max_age,<BR/>student_only, priority_access</TD></TR></TABLE>>];
+  visitors [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#245578"><TR><TD BGCOLOR="#245578"><FONT COLOR="white"><B>visitors</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">email (UQ), full_name,<BR/>birth_date, is_student</TD></TR></TABLE>>];
+  membership_cards [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#226D65"><TR><TD BGCOLOR="#226D65"><FONT COLOR="white"><B>membership_cards</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">FK visitor_id (UQ)</TD></TR><TR><TD ALIGN="LEFT">card_number (UQ), discount_pct,<BR/>balance*, active, valid_until</TD></TR></TABLE>>];
+  employees [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#245578"><TR><TD BGCOLOR="#245578"><FONT COLOR="white"><B>employees</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">email (UQ), full_name,<BR/>job_title, active</TD></TR></TABLE>>];
+  outlets [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#245578"><TR><TD BGCOLOR="#245578"><FONT COLOR="white"><B>outlets</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">FK zone_id</TD></TR><TR><TD ALIGN="LEFT">name, kind, active,<BR/>description</TD></TR></TABLE>>];
+  shifts [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#226D65"><TR><TD BGCOLOR="#226D65"><FONT COLOR="white"><B>shifts</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id; FK employee_id</TD></TR><TR><TD ALIGN="LEFT">FK zone_id / attraction_id / outlet_id<BR/>(ровно один)</TD></TR><TR><TD ALIGN="LEFT">starts_at, ends_at<BR/>EXCLUDE: сотрудник + интервал</TD></TR></TABLE>>];
+  attraction_sessions [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#226D65"><TR><TD BGCOLOR="#226D65"><FONT COLOR="white"><B>attraction_sessions</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id; FK attraction_id</TD></TR><TR><TD ALIGN="LEFT">starts_at, ends_at, capacity,<BR/>booked_count*, status</TD></TR><TR><TD ALIGN="LEFT">EXCLUDE: аттракцион + интервал</TD></TR></TABLE>>];
+  tickets [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#226D65"><TR><TD BGCOLOR="#226D65"><FONT COLOR="white"><B>tickets</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id; FK session_id, visitor_id,<BR/>ticket_type_id, card_id (optional)</TD></TR><TR><TD ALIGN="LEFT">payment_method, status, purchased_at</TD></TR><TR><TD ALIGN="LEFT">base_price, type_factor, card_discount_pct,<BR/>priority_access, amount*</TD></TR><TR><TD ALIGN="LEFT">UQ активной пары (visitor_id, session_id)</TD></TR></TABLE>>];
+  card_transactions [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#226D65"><TR><TD BGCOLOR="#226D65"><FONT COLOR="white"><B>card_transactions</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id; FK card_id</TD></TR><TR><TD ALIGN="LEFT">FK ticket_id (optional)</TD></TR><TR><TD ALIGN="LEFT">kind, delta, created_at<BR/>UQ (ticket_id, kind)</TD></TR></TABLE>>];
+  audit_log [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#777777"><TR><TD BGCOLOR="#666666"><FONT COLOR="white"><B>audit_log</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id</TD></TR><TR><TD ALIGN="LEFT">entity_name, entity_id (без FK),<BR/>operation, changed_at, actor</TD></TR><TR><TD ALIGN="LEFT">old_data, new_data (JSONB)</TD></TR></TABLE>>];
+  {rank=same; zones; employees; visitors; ticket_types;}
+  {rank=same; outlets; attractions; membership_cards;}
+  {rank=same; shifts; attraction_sessions;}
+  {rank=same; tickets; audit_log;}
+  zones -> attractions [label="1:N"];
+  zones -> outlets [label="1:N"];
+  zones -> shifts [label="0..1:N", style=dashed];
+  attractions -> shifts [label="0..1:N",style=dashed];
+  outlets -> shifts [label="0..1:N",style=dashed];
+  employees -> shifts [label="1:N"];
+  attractions -> attraction_sessions [label="1:N"];
+  visitors -> membership_cards [label="1:0..1"];
+  visitors -> tickets [label="1:N"];
+  ticket_types -> tickets [label="1:N"];
+  attraction_sessions -> tickets [label="1:N"];
+  membership_cards -> tickets [label="0..1:N", style=dashed];
+  membership_cards -> card_transactions [label="1:N"];
+  tickets -> card_transactions [label="0..1:0..2", style=dashed];
+  attractions -> audit_log [style=dotted, label="аудит",color="#999999", constraint=false];
+  tickets -> audit_log [style=dotted,label="аудит",color="#999999",constraint=false];
+  legend [shape=plaintext, fontsize=10, fontcolor="#364653", label="Стрелка: родитель → дочерняя таблица (FK).  Пунктир: необязательный FK.  Точки: аудит, не FK.\nUQ — уникальность.  * — производное значение.  Числа описывают максимальную/минимальную кратность."];
+  card_transactions -> legend [style=invis];
+}

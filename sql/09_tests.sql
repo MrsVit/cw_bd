@@ -1,3 +1,4 @@
+-- Automated control-data checks; run as the schema owner. All fixture data is rolled back.
 BEGIN;
 SET LOCAL search_path = park, pg_catalog;
 DO $$
@@ -24,6 +25,8 @@ BEGIN
     IF c.balance <> 100 THEN RAISE EXCEPTION 'Card issuance failed'; END IF;
     SELECT count(*) INTO previous_audit FROM audit_log WHERE entity_name='tickets';
 
+    -- Failure happens AFTER the seat increment and ticket insertion, in ledger trigger.
+    -- EXCEPTION block is a subtransaction: counter, ticket, audit and ledger must all roll back.
     failed:=false;
     BEGIN PERFORM buy_ticket(s,v,typ,'CARD',c.id);
     EXCEPTION WHEN raise_exception THEN failed:=true; END;
@@ -66,6 +69,7 @@ BEGIN
         RAISE EXCEPTION 'Missing audit history';
     END IF;
 
+    -- Four reports with predetermined expected results.
     IF NOT EXISTS (SELECT 1 FROM v_session_load WHERE session_id=s AND booked_count=2 AND free_seats=0 AND occupancy_pct=100) THEN
         RAISE EXCEPTION 'R1 wrong'; END IF;
     IF NOT EXISTS (SELECT 1 FROM r_attraction_revenue WHERE attraction_id=a AND sold_count=2 AND cancelled_count=1 AND net_revenue=1900 AND cash_revenue=1000 AND card_revenue=900) THEN
