@@ -1,4 +1,3 @@
-"""REST API; Swagger UI at /docs and OpenAPI JSON at /openapi.json."""
 import logging
 from dataclasses import dataclass
 from typing import Any, Literal

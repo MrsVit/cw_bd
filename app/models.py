@@ -1,4 +1,3 @@
-"""OpenAPI contracts. DB owns cross-entity invariants and historical prices."""
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal

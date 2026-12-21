@@ -89,6 +89,7 @@ CREATE TABLE shifts (
         employee_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&
     )
 );
+
 CREATE TABLE attraction_sessions (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     attraction_id bigint NOT NULL REFERENCES attractions(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -104,6 +105,7 @@ CREATE TABLE attraction_sessions (
         attraction_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&
     )
 );
+
 CREATE TABLE tickets (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     session_id bigint NOT NULL REFERENCES attraction_sessions(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -127,6 +129,7 @@ CREATE TABLE tickets (
     CHECK (amount > 0),
     CHECK (status_changed_at >= purchased_at)
 );
+
 CREATE UNIQUE INDEX tickets_live_visitor_session_uk ON tickets(visitor_id,session_id)
 WHERE status <> 'CANCELLED';
 CREATE TABLE card_transactions (
@@ -141,6 +144,7 @@ CREATE TABLE card_transactions (
         OR (kind = 'REFUND' AND ticket_id IS NOT NULL AND delta > 0)),
     UNIQUE (ticket_id, kind)
 );
+
 CREATE TABLE audit_log (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     entity_name text NOT NULL CHECK (entity_name IN ('attractions','tickets')),

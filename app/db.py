@@ -1,4 +1,3 @@
-"""Connection and short transaction boundary. No credentials in source."""
 import os
 from contextlib import contextmanager
 import psycopg
